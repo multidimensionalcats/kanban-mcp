@@ -160,17 +160,17 @@ class TimelineBuilder:
         with self.db._db_cursor(dictionary=True) as cursor:
             if item_id:
                 # Get updates linked to specific item
-                cursor.execute("""
+                cursor.execute(self.db._sql("""
                     SELECT u.id, u.content, u.created_at, ui.item_id
                     FROM updates u
                     JOIN update_items ui ON u.id = ui.update_id
                     WHERE ui.item_id = %s
                     ORDER BY u.created_at DESC
                     LIMIT %s
-                """, (item_id, limit))
+                """), (item_id, limit))
             elif project_id:
                 # Get all updates for project
-                cursor.execute("""
+                cursor.execute(self.db._sql("""
                     SELECT u.id, u.content,
                            u.created_at,
                            GROUP_CONCAT(ui.item_id)
@@ -181,7 +181,7 @@ class TimelineBuilder:
                     GROUP BY u.id, u.content, u.created_at
                     ORDER BY u.created_at DESC
                     LIMIT %s
-                """, (project_id, limit))
+                """), (project_id, limit))
             else:
                 return []
 
