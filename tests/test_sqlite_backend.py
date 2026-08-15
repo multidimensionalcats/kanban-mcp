@@ -129,12 +129,18 @@ class TestSQLitePragmas(unittest.TestCase):
         self.assertEqual(mode, 'memory')
 
     def test_busy_timeout_set(self):
-        """PRAGMA busy_timeout should be 5000."""
+        """PRAGMA busy_timeout should be 60000.
+
+        5000 was measurably too short for concurrent writers: MCP tool
+        calls hold the write lock longer than 5s under contention, so
+        waiters expired instead of queueing (25% write failure at 3
+        concurrent stdio clients). 60s makes writers queue.
+        """
         backend = SQLiteBackend(db_path=':memory:')
         with backend.db_cursor() as cursor:
             cursor.execute('PRAGMA busy_timeout')
             timeout = cursor.fetchone()[0]
-        self.assertEqual(timeout, 5000)
+        self.assertEqual(timeout, 60000)
 
     def test_foreign_keys_enabled(self):
         """PRAGMA foreign_keys should be 1 (ON)."""
