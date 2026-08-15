@@ -389,3 +389,68 @@ class TestParentChild:
         db.set_parent(c2, epic_id)
         children = db.get_children(epic_id)
         assert len(children) == 2
+
+
+# ===================================================================
+# Timeline
+# ===================================================================
+
+class TestTimeline:
+    """Timeline queries must run on every backend.
+
+    These exercise the real SQL. TimelineBuilder built its update
+    queries with literal %s placeholders and never passed them
+    through KanbanDB._sql(), so both timelines raised
+    'near "%": syntax error' on SQLite for every item.
+    """
+
+    def test_item_timeline_runs(self, db, project_id):
+        item_id = db.create_item(
+            project_id, 'issue', 'Timeline Item', '', 3)
+        result = db.get_timeline_data(item_id=item_id)
+        assert result['success'] is True
+
+    def test_project_timeline_runs(self, db, project_id):
+        db.create_item(
+            project_id, 'issue', 'Timeline Item', '', 3)
+        result = db.get_timeline_data(project_id=project_id)
+        assert result['success'] is True
+
+    def test_item_timeline_includes_linked_update(
+            self, db, project_id):
+        item_id = db.create_item(
+            project_id, 'issue', 'Has Update', '', 3)
+        db.add_update(
+            project_id, 'a linked update', [item_id])
+        result = db.get_timeline_data(item_id=item_id)
+        updates = [
+            e for e in result['entries']
+            if e['activity_type'] == 'update']
+        assert len(updates) == 1
+        assert 'a linked update' in updates[0]['title']
+
+    def test_project_timeline_includes_update(
+            self, db, project_id):
+        item_id = db.create_item(
+            project_id, 'issue', 'Has Update', '', 3)
+        db.add_update(
+            project_id, 'a project update', [item_id])
+        result = db.get_timeline_data(project_id=project_id)
+        updates = [
+            e for e in result['entries']
+            if e['activity_type'] == 'update']
+        assert len(updates) == 1
+        assert updates[0]['details']['linked_items'] == [item_id]
+
+    def test_item_timeline_includes_status_changes(
+            self, db, project_id):
+        item_id = db.create_item(
+            project_id, 'issue', 'Advancing', '', 3)
+        db.advance_status(item_id)
+        result = db.get_timeline_data(item_id=item_id)
+        kinds = {e['activity_type'] for e in result['entries']}
+        assert 'status_change' in kinds
+
+    def test_timeline_requires_an_id(self, db):
+        result = db.get_timeline_data()
+        assert result['success'] is False
