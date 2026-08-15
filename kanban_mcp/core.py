@@ -2469,27 +2469,29 @@ class KanbanMCPServer:
         self.logger.info("Kanban MCP Server initialized")
 
     def _get_project_id(self, project_dir: str = None) -> str:
-        """Get project ID from explicit path, env vars,
-        or current project state.
+        """Get project ID from explicit path, current project state,
+        or env vars.
 
         Priority:
         1. Explicit project_dir parameter
-        2. KANBAN_PROJECT_DIR env var (explicitly passed in MCP config)
-        3. CLAUDE_PROJECT_DIR env var (may be inherited from Claude Code)
-        4. Stored state (current_project_id)
+        2. Stored state (current_project_id) — an explicit
+           set_current_project call is a deliberate runtime instruction
+           and must beat the env defaults, which are only startup hints
+        3. KANBAN_PROJECT_DIR env var (explicitly passed in MCP config)
+        4. CLAUDE_PROJECT_DIR env var (may be inherited from Claude Code)
         5. Error
         """
         if project_dir:
             return self.db.ensure_project(project_dir)
+
+        if self.current_project_id:
+            return self.current_project_id
 
         # Check environment variables
         env_project_dir = os.environ.get(
             'KANBAN_PROJECT_DIR') or os.environ.get('CLAUDE_PROJECT_DIR')
         if env_project_dir:
             return self.db.ensure_project(env_project_dir)
-
-        if self.current_project_id:
-            return self.current_project_id
 
         raise ValueError(
             "No project specified."
@@ -2568,15 +2570,23 @@ class KanbanMCPServer:
 
         @self.tool("get_current_project")
         def get_current_project() -> Dict[str, Any]:
-            """Get the current project context."""
-            if not self.current_project_id:
+            """Get the current project context.
+
+            Resolves through _get_project_id() so it always reports the
+            project that write tools will actually target — a getter that
+            can disagree with the writer turns misfiles silent.
+            """
+            try:
+                project_id = self._get_project_id()
+            except ValueError:
                 return {"success": False, "error": "No current project set"}
-            project = self.db.get_project_by_id(self.current_project_id)
+            project = self.db.get_project_by_id(project_id)
             return {
                 "success": True,
-                "project_id": self.current_project_id,
+                "project_id": project_id,
                 "project_name": project['name'] if project else None,
-                "directory_path": self.current_project_path
+                "directory_path": (
+                    project['directory_path'] if project else None)
             }
 
         # --- Item Creation/Management ---

@@ -4702,3 +4702,53 @@ class TestPathResolution(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProjectResolution(unittest.TestCase):
+    """_get_project_id resolution order: an explicit set_current_project
+    (stored state) must outrank the env defaults.
+
+    Regression test for the silent-misfile bug: CLAUDE_PROJECT_DIR is
+    inherited from Claude Code into the MCP server's environment, and it
+    used to outrank stored state — so set_current_project returned
+    success:true but could never take effect, and every write landed on
+    the session-cwd board instead of the requested one.
+    """
+
+    def _server(self):
+        from kanban_mcp.core import KanbanMCPServer
+        srv = KanbanMCPServer.__new__(KanbanMCPServer)
+        srv.db = MagicMock()
+        srv.db.ensure_project.side_effect = lambda d: f"id:{d}"
+        srv.current_project_id = None
+        srv.current_project_path = None
+        return srv
+
+    def test_explicit_param_beats_everything(self):
+        srv = self._server()
+        srv.current_project_id = "id:/stored"
+        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/env"}):
+            self.assertEqual(srv._get_project_id("/param"), "id:/param")
+
+    def test_stored_state_beats_claude_project_dir(self):
+        srv = self._server()
+        srv.current_project_id = "id:/stored"
+        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/env"}):
+            self.assertEqual(srv._get_project_id(), "id:/stored")
+
+    def test_stored_state_beats_kanban_project_dir(self):
+        srv = self._server()
+        srv.current_project_id = "id:/stored"
+        with patch.dict(os.environ, {"KANBAN_PROJECT_DIR": "/env"}):
+            self.assertEqual(srv._get_project_id(), "id:/stored")
+
+    def test_env_fallback_when_no_stored_state(self):
+        srv = self._server()
+        with patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": "/env"}):
+            self.assertEqual(srv._get_project_id(), "id:/env")
+
+    def test_error_when_nothing_resolves(self):
+        srv = self._server()
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ValueError):
+                srv._get_project_id()
